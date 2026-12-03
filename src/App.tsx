@@ -30,9 +30,24 @@ const DEFAULT_FILTERS: SearchFilters = {
   preset: "all",
 }
 
+const MIN_FONT_SCALE = 0.85
+const MAX_FONT_SCALE = 1.3
+const FONT_SCALE_STEP = 0.075
+
 export function App() {
   const [toaster] = useState(() => createToaster())
   useEffect(() => () => toaster.dismiss(), [toaster])
+
+  const [fontScale, setFontScale] = useState(1)
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      "--gp-font-scale",
+      String(fontScale)
+    )
+    return () => {
+      document.documentElement.style.removeProperty("--gp-font-scale")
+    }
+  }, [fontScale])
 
   const [user, setUser] = useState<{ name: string; email: string } | null>(null)
   const [schedules, setSchedules] = useState<SavedSchedule[]>(INITIAL_SCHEDULES)
@@ -42,6 +57,18 @@ export function App() {
     typeof window !== "undefined" && window.innerWidth >= 1480 ? "split" : "docked"
   )
   const [filters, setFilters] = useState<SearchFilters>(DEFAULT_FILTERS)
+
+  const handleIncreaseFont = () => {
+    setFontScale((prev) =>
+      Math.min(MAX_FONT_SCALE, Number((prev + FONT_SCALE_STEP).toFixed(3)))
+    )
+  }
+
+  const handleDecreaseFont = () => {
+    setFontScale((prev) =>
+      Math.max(MIN_FONT_SCALE, Number((prev - FONT_SCALE_STEP).toFixed(3)))
+    )
+  }
 
   const notify = (title: string, description?: string) => {
     toaster(title, { description })
@@ -192,6 +219,11 @@ export function App() {
             schedules={schedules}
             activeScheduleId={activeSchedule?.id ?? ""}
             userName={user.name}
+            fontScale={fontScale}
+            canIncreaseFont={fontScale < MAX_FONT_SCALE}
+            canDecreaseFont={fontScale > MIN_FONT_SCALE}
+            onIncreaseFont={handleIncreaseFont}
+            onDecreaseFont={handleDecreaseFont}
             onSelectSchedule={handleSelectSchedule}
             onToggleStar={handleToggleStar}
             onRenameSchedule={handleRenameSchedule}

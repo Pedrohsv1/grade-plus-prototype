@@ -18,6 +18,11 @@ interface SidebarProps {
   schedules: SavedSchedule[]
   activeScheduleId: string
   userName: string
+  fontScale: number
+  canIncreaseFont: boolean
+  canDecreaseFont: boolean
+  onIncreaseFont: () => void
+  onDecreaseFont: () => void
   onSelectSchedule: (id: string) => void
   onToggleStar: (id: string) => void
   onRenameSchedule: (id: string, name: string) => void
@@ -31,6 +36,11 @@ export function Sidebar({
   schedules,
   activeScheduleId,
   userName,
+  fontScale,
+  canIncreaseFont,
+  canDecreaseFont,
+  onIncreaseFont,
+  onDecreaseFont,
   onSelectSchedule,
   onToggleStar,
   onRenameSchedule,
@@ -66,6 +76,8 @@ export function Sidebar({
     setNewGradeName("")
     setCreatingOpen(false)
   }
+
+  const fontScalePercent = Math.round(fontScale * 100)
 
   return (
     <aside className="gp-sidebar" aria-label="Grades salvas">
@@ -142,13 +154,40 @@ export function Sidebar({
           <span className="gp-user-name">{userName}</span>
         </button>
 
-        <Button
-          className="gp-logout-btn"
-          aria-label="Sair da conta"
-          onClick={onLogout}
-        >
-          <LogOut size={14} aria-hidden="true" />
-        </Button>
+        <div className="gp-sidebar-footer-actions">
+          <div
+            className="gp-font-scale-controls"
+            role="group"
+            aria-label="Tamanho da fonte"
+          >
+            <Button
+              className="gp-font-scale-btn"
+              disabled={!canDecreaseFont}
+              aria-label={`Diminuir tamanho da fonte (atual ${fontScalePercent}%)`}
+              title={`Diminuir fonte (${fontScalePercent}%)`}
+              onClick={onDecreaseFont}
+            >
+              A--
+            </Button>
+            <Button
+              className="gp-font-scale-btn"
+              disabled={!canIncreaseFont}
+              aria-label={`Aumentar tamanho da fonte (atual ${fontScalePercent}%)`}
+              title={`Aumentar fonte (${fontScalePercent}%)`}
+              onClick={onIncreaseFont}
+            >
+              A++
+            </Button>
+          </div>
+
+          <Button
+            className="gp-logout-btn"
+            aria-label="Sair da conta"
+            onClick={onLogout}
+          >
+            <LogOut size={14} aria-hidden="true" />
+          </Button>
+        </div>
       </div>
 
       {/* Rename / Delete Schedule Dialog */}

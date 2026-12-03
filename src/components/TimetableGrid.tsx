@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Button } from "@ui-sdk/react/button"
 import { ArrowLeftRight, ChevronsUpDown, Minus, Plus } from "lucide-react"
 import {
@@ -6,11 +7,28 @@ import {
   TIME_SLOTS,
   type ClassSection,
   type DayKey,
+  type ShiftKey,
 } from "../data/mockData"
+
+type TimetableShiftFilter = "todos" | ShiftKey
+
+const DOCKED_SHIFT_TABS: Array<{ value: ShiftKey; label: string }> = [
+  { value: "manha", label: "Manhã" },
+  { value: "tarde", label: "Tarde" },
+  { value: "noite", label: "Noite" },
+]
+
+const SPLIT_SHIFT_TABS: Array<{ value: TimetableShiftFilter; label: string }> = [
+  { value: "todos", label: "Todos" },
+  { value: "manha", label: "Manhã" },
+  { value: "tarde", label: "Tarde" },
+  { value: "noite", label: "Noite" },
+]
 
 interface TimetableGridProps {
   enrolledSections: ClassSection[]
   previewSection: ClassSection | null
+  footerSection?: ClassSection | null
   mode: "docked" | "split"
   onToggleMode: () => void
   onSelectCellSection?: (section: ClassSection) => void
@@ -26,11 +44,16 @@ function getDotClass(percent: number): string {
 export function TimetableGrid({
   enrolledSections,
   previewSection,
+  footerSection,
   mode,
   onToggleMode,
   onSelectCellSection,
   onToggleSection,
 }: TimetableGridProps) {
+  const [footerHovered, setFooterHovered] = useState(false)
+  const [dockedShift, setDockedShift] = useState<ShiftKey>("manha")
+  const [splitShift, setSplitShift] = useState<TimetableShiftFilter>("todos")
+
   const enrolledMap = new Map<string, ClassSection>()
   for (const section of enrolledSections) {
     for (const slot of section.slots) {
@@ -38,33 +61,40 @@ export function TimetableGrid({
     }
   }
 
+  const activeFooterSection =
+    previewSection ?? footerSection ?? enrolledSections[0] ?? null
+  const activeFooterConflict = activeFooterSection
+    ? getSectionConflictInfo(activeFooterSection, enrolledSections)
+    : null
+
+  const effectivePreviewSection =
+    previewSection ?? (footerHovered ? activeFooterSection : null)
+
   const previewSlots = new Set<string>()
-  if (previewSection) {
-    for (const slot of previewSection.slots) {
+  if (effectivePreviewSection) {
+    for (const slot of effectivePreviewSection.slots) {
       previewSlots.add(`${slot.day}-${slot.slotId}`)
     }
   }
 
-  const previewConflictInfo = previewSection
-    ? getSectionConflictInfo(previewSection, enrolledSections)
+  const previewConflictInfo = effectivePreviewSection
+    ? getSectionConflictInfo(effectivePreviewSection, enrolledSections)
     : null
   const previewReplaceIds = new Set(
     previewConflictInfo?.toReplace.map((item) => item.id) ?? []
   )
 
+  const activeShift: TimetableShiftFilter =
+    mode === "docked" ? dockedShift : splitShift
+
   const slotsToRender =
-    mode === "docked"
-      ? TIME_SLOTS.filter((slot) => slot.shift === "manha")
-      : TIME_SLOTS
+    activeShift === "todos"
+      ? TIME_SLOTS
+      : TIME_SLOTS.filter((slot) => slot.shift === activeShift)
 
-  const isPreviewEnrolled = previewConflictInfo?.action === "remove"
+  const isPreviewRemove = previewConflictInfo?.action === "remove"
 
-  const activeFooterSection = previewSection ?? enrolledSections[0] ?? null
-  const activeFooterConflict = activeFooterSection
-    ? getSectionConflictInfo(activeFooterSection, enrolledSections)
-    : null
-
-  const renderSlotGroup = (shift: "manha" | "tarde" | "noite") => {
+  const renderSlotGroup = (shift: ShiftKey) => {
     const groupSlots = slotsToRender.filter((s) => s.shift === shift)
     if (groupSlots.length === 0) return null
 
@@ -77,19 +107,43 @@ export function TimetableGrid({
               const key = `${day}-${slot.id}`
               const enrolled = enrolledMap.get(key)
               const isPreview = previewSlots.has(key)
+              const willBeRemoved = Boolean(
+                enrolled &&
+                  isPreviewRemove &&
+                  effectivePreviewSection?.id === enrolled.id
+              )
               const willBeReplaced = Boolean(
                 enrolled && previewReplaceIds.has(enrolled.id)
               )
+              const isSameTimeReplace = Boolean(
+                enrolled && willBeReplaced && isPreview
+              )
 
-              if (enrolled && willBeReplaced) {
+              if (enrolled && isSameTimeReplace) {
                 return (
                   <button
                     key={key}
                     type="button"
-                    className="gp-timetable-cell is-replace-target"
+                    className="gp-timetable-cell is-replace-overlap"
+                    title={`Conflito no mesmo horário: substitui ${enrolled.courseCode} por ${effectivePreviewSection?.courseCode}`}
+                    onClick={() => onSelectCellSection?.(enrolled)}
+                  >
+                    <span>{enrolled.courseCode}</span>
+                  </button>
+                )
+              }
+
+              if (enrolled && (willBeRemoved || willBeReplaced)) {
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className="gp-timetable-cell is-remove-target"
                     title={
-                      previewConflictInfo?.reasonText ??
-                      `Será substituída por ${previewSection?.courseCode}`
+                      willBeRemoved
+                        ? `Remover ${enrolled.courseCode} (${enrolled.sectionLabel}) da grade`
+                        : (previewConflictInfo?.reasonText ??
+                          `Será substituída por ${effectivePreviewSection?.courseCode}`)
                     }
                     onClick={() => onSelectCellSection?.(enrolled)}
                   >
@@ -112,12 +166,12 @@ export function TimetableGrid({
                 )
               }
 
-              if (isPreview && !isPreviewEnrolled) {
+              if (isPreview && !isPreviewRemove) {
                 return (
                   <div
                     key={key}
                     className="gp-timetable-cell is-preview"
-                    aria-label={`Prévia de ${previewSection?.courseCode} em ${day} ${slot.time}`}
+                    aria-label={`Prévia de ${effectivePreviewSection?.courseCode} em ${day} ${slot.time}`}
                   />
                 )
               }
@@ -135,14 +189,34 @@ export function TimetableGrid({
       className={`gp-timetable-card ${mode === "split" ? "is-split" : "is-docked"}`}
       aria-label="Grade de horários"
     >
-      <div className="gp-timetable-header">
-        <div className="gp-timetable-days-header">
-          <span className="gp-timetable-corner" aria-hidden="true" />
-          {DAYS.map((day) => (
-            <span key={day} className="gp-timetable-day">
-              {day}
-            </span>
-          ))}
+      <div className="gp-timetable-toolbar">
+        <div
+          className="gp-shift-segmented"
+          role="group"
+          aria-label="Filtrar turno exibido na grade"
+        >
+          {(mode === "docked" ? DOCKED_SHIFT_TABS : SPLIT_SHIFT_TABS).map(
+            (tab) => {
+              const isSelected = activeShift === tab.value
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  className={`gp-shift-segment ${isSelected ? "is-active" : ""}`}
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    if (mode === "docked") {
+                      setDockedShift(tab.value as ShiftKey)
+                    } else {
+                      setSplitShift(tab.value)
+                    }
+                  }}
+                >
+                  {tab.label}
+                </button>
+              )
+            }
+          )}
         </div>
 
         <Button
@@ -158,14 +232,29 @@ export function TimetableGrid({
         </Button>
       </div>
 
+      <div className="gp-timetable-header">
+        <div className="gp-timetable-days-header">
+          <span className="gp-timetable-corner" aria-hidden="true" />
+          {DAYS.map((day) => (
+            <span key={day} className="gp-timetable-day">
+              {day}
+            </span>
+          ))}
+        </div>
+      </div>
+
       <div className="gp-timetable-body">
         {renderSlotGroup("manha")}
-        {mode === "split" && renderSlotGroup("tarde")}
-        {mode === "split" && renderSlotGroup("noite")}
+        {renderSlotGroup("tarde")}
+        {renderSlotGroup("noite")}
       </div>
 
       {mode === "split" && activeFooterSection && activeFooterConflict && (
-        <div className="gp-timetable-footer-preview">
+        <div
+          className="gp-timetable-footer-preview"
+          onMouseEnter={() => setFooterHovered(true)}
+          onMouseLeave={() => setFooterHovered(false)}
+        >
           <div className="gp-timetable-preview-top">
             <Button
               className={`gp-section-action-btn ${
@@ -224,7 +313,7 @@ export function TimetableGrid({
           {activeFooterConflict.action === "replace" &&
             activeFooterConflict.reasonText && (
               <div className="gp-replace-notice is-compact">
-                <ArrowLeftRight size={12} aria-hidden="true" />
+                <span className="gp-replace-dot" aria-hidden="true" />
                 <span>{activeFooterConflict.reasonText}</span>
               </div>
             )}

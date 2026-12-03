@@ -94,7 +94,7 @@ export function SearchFilterBar({
             onValueChange={(value) => onChange({ course: value ?? "todos" })}
           >
             <SelectTrigger
-              className="gp-filter-trigger is-pill"
+              className={`gp-filter-trigger ${filters.course !== "todos" ? "is-active" : ""}`}
               aria-label="Filtrar por curso"
             >
               <MapPin size={13} className="gp-filter-icon" aria-hidden="true" />
@@ -119,7 +119,7 @@ export function SearchFilterBar({
             onValueChange={(value) => onChange({ semester: value ?? "todos" })}
           >
             <SelectTrigger
-              className="gp-filter-trigger"
+              className={`gp-filter-trigger ${filters.semester !== "todos" ? "is-active" : ""}`}
               aria-label="Filtrar por semestre"
             >
               <Calendar size={13} className="gp-filter-icon" aria-hidden="true" />
@@ -141,10 +141,10 @@ export function SearchFilterBar({
           <Select
             items={DEPARTMENT_OPTIONS}
             value={filters.department}
-            onValueChange={(value) => onChange({ department: value ?? "IMD/UFRN" })}
+            onValueChange={(value) => onChange({ department: value ?? "todos" })}
           >
             <SelectTrigger
-              className="gp-filter-trigger"
+              className={`gp-filter-trigger ${filters.department !== "todos" ? "is-active" : ""}`}
               aria-label="Filtrar por departamento"
             >
               <Building2 size={13} className="gp-filter-icon" aria-hidden="true" />
@@ -169,7 +169,7 @@ export function SearchFilterBar({
             onValueChange={(value) => onChange({ shift: value ?? "todos" })}
           >
             <SelectTrigger
-              className="gp-filter-trigger"
+              className={`gp-filter-trigger ${filters.shift !== "todos" ? "is-active" : ""}`}
               aria-label="Filtrar por turno de horários"
             >
               <Hourglass size={13} className="gp-filter-icon" aria-hidden="true" />
@@ -194,7 +194,7 @@ export function SearchFilterBar({
             onValueChange={(value) => onChange({ scheduleCode: value ?? "todos" })}
           >
             <SelectTrigger
-              className="gp-filter-trigger"
+              className={`gp-filter-trigger ${filters.scheduleCode !== "todos" ? "is-active" : ""}`}
               aria-label="Filtrar por código de horário"
             >
               <Hourglass size={13} className="gp-filter-icon" aria-hidden="true" />

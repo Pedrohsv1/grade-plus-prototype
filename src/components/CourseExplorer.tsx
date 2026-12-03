@@ -12,7 +12,7 @@ import {
   MapPin,
   Minus,
   Plus,
-  Sparkles,
+  Star,
   Users,
 } from "lucide-react"
 import { getSectionConflictInfo, type ClassSection } from "../data/mockData"
@@ -36,12 +36,62 @@ function getDotClass(percent: number): string {
   return "dot-red"
 }
 
-function getCategoryTitle(filters: SearchFilters): string {
-  if (filters.preset === "obrigatorias") return "Obrigatórias"
-  if (filters.preset === "amadas") return "As mais amadas"
-  if (filters.preset === "acirradas") return "Mais acirradas"
-  if (filters.workload) return `Carga horária · ${filters.workload}H`
-  return "Obrigatórias"
+interface CourseGroup {
+  courseCode: string
+  courseName: string
+  semester: number
+  category: "Obrigatórias" | "Optativas"
+  sections: ClassSection[]
+}
+
+interface SemesterGroup {
+  semester: number
+  courses: CourseGroup[]
+}
+
+interface CategoryBlock {
+  id: string
+  title: string
+  semesters: SemesterGroup[] | null
+  rankedCourses: CourseGroup[] | null
+}
+
+function groupSectionsIntoCourses(sections: ClassSection[]): CourseGroup[] {
+  const map = new Map<string, CourseGroup>()
+
+  for (const section of sections) {
+    const existing = map.get(section.courseCode)
+    if (existing) {
+      existing.sections.push(section)
+    } else {
+      map.set(section.courseCode, {
+        courseCode: section.courseCode,
+        courseName: section.courseName,
+        semester: section.semester,
+        category: section.category,
+        sections: [section],
+      })
+    }
+  }
+
+  return Array.from(map.values())
+}
+
+function groupCoursesBySemester(courses: CourseGroup[]): SemesterGroup[] {
+  const map = new Map<number, CourseGroup[]>()
+
+  for (const course of courses) {
+    const existing = map.get(course.semester)
+    if (existing) {
+      existing.push(course)
+    } else {
+      map.set(course.semester, [course])
+    }
+  }
+
+  return Array.from(map.entries())
+    .sort(([a], [b]) => a - b)
+    .map(([semester, list]) => ({ semester, courses: list }))
 }
 
 export function CourseExplorer({
@@ -54,11 +104,12 @@ export function CourseExplorer({
   onToggleTimetableMode,
   onBackHome,
 }: CourseExplorerProps) {
-  const [categoryOpen, setCategoryOpen] = useState(true)
+  const [closedCategories, setClosedCategories] = useState<Record<string, boolean>>({})
   const [expandedSectionIds, setExpandedSectionIds] = useState<string[]>([
     "imd003-t01",
   ])
-  const [hoveredSection, setHoveredSection] = useState<ClassSection | null>(
+  const [hoveredSection, setHoveredSection] = useState<ClassSection | null>(null)
+  const [inspectedSection, setInspectedSection] = useState<ClassSection | null>(
     () => allSections.find((s) => s.id === "imd003-t02") ?? null
   )
 
@@ -119,33 +170,46 @@ export function CourseExplorer({
     return matches
   }, [allSections, filters])
 
-  const groupedCourses = useMemo(() => {
-    const map = new Map<
-      string,
-      {
-        courseCode: string
-        courseName: string
-        semester: number
-        sections: ClassSection[]
-      }
-    >()
+  const categoryBlocks = useMemo<CategoryBlock[]>(() => {
+    if (filteredSections.length === 0) return []
 
-    for (const section of filteredSections) {
-      const existing = map.get(section.courseCode)
-      if (existing) {
-        existing.sections.push(section)
-      } else {
-        map.set(section.courseCode, {
-          courseCode: section.courseCode,
-          courseName: section.courseName,
-          semester: section.semester,
-          sections: [section],
-        })
-      }
+    if (filters.preset === "amadas" || filters.preset === "acirradas") {
+      const title =
+        filters.preset === "amadas" ? "As mais amadas" : "Mais acirradas"
+      return [
+        {
+          id: filters.preset,
+          title,
+          semesters: null,
+          rankedCourses: groupSectionsIntoCourses(filteredSections),
+        },
+      ]
     }
 
-    return Array.from(map.values())
-  }, [filteredSections])
+    const workloadSuffix = filters.workload ? ` · ${filters.workload}H` : ""
+    const categories: Array<"Obrigatórias" | "Optativas"> = [
+      "Obrigatórias",
+      "Optativas",
+    ]
+
+    const blocks: CategoryBlock[] = []
+    for (const category of categories) {
+      const categorySections = filteredSections.filter(
+        (section) => section.category === category
+      )
+      if (categorySections.length === 0) continue
+
+      const courses = groupSectionsIntoCourses(categorySections)
+      blocks.push({
+        id: category,
+        title: `${category}${workloadSuffix}`,
+        semesters: groupCoursesBySemester(courses),
+        rankedCourses: null,
+      })
+    }
+
+    return blocks
+  }, [filteredSections, filters.preset, filters.workload])
 
   const toggleExpandRow = (id: string, open: boolean) => {
     setExpandedSectionIds((prev) =>
@@ -162,96 +226,20 @@ export function CourseExplorer({
     filters.workload !== null ||
     filters.preset !== "all"
 
-  return (
-    <div
-      className={`gp-explorer-layout ${timetableMode === "split" ? "is-split" : "is-docked"}`}
-    >
-      <div className="gp-explorer-main">
-        <div className="gp-explorer-top-controls">
-          <Button
-            className="gp-back-home-btn"
-            onClick={onBackHome}
-            aria-label="Voltar para a tela inicial de descoberta"
-          >
-            <ArrowLeft size={14} aria-hidden="true" />
-            <span>Início</span>
-          </Button>
-
-          {hasActiveFilters && (
-            <Button
-              className="gp-clear-filters-btn"
-              onClick={() =>
-                onUpdateFilters({
-                  query: "",
-                  course: "todos",
-                  semester: "todos",
-                  department: "IMD/UFRN",
-                  shift: "todos",
-                  scheduleCode: "todos",
-                  workload: null,
-                  preset: "all",
-                })
-              }
-            >
-              Limpar filtros
-            </Button>
-          )}
+  const renderCourseGroup = (group: CourseGroup, showSemesterTag = false) => (
+    <section key={group.courseCode} className="gp-course-group">
+      <header className="gp-course-group-header">
+        {showSemesterTag && (
+          <span className="gp-semester-tag">{group.semester}° semestre</span>
+        )}
+        <div className="gp-course-title-row">
+          <span className="gp-course-code">{group.courseCode}</span>
+          <h2 className="gp-course-name">{group.courseName}</h2>
         </div>
+      </header>
 
-        <SearchFilterBar
-          filters={filters}
-          onChange={onUpdateFilters}
-          compact
-        />
-
-        <Collapsible
-          className="gp-category-collapsible"
-          open={categoryOpen}
-          onOpenChange={setCategoryOpen}
-        >
-          <CollapsibleTrigger className="gp-category-header">
-            <span>{getCategoryTitle(filters)}</span>
-            <ChevronsUpDown size={15} aria-hidden="true" />
-          </CollapsibleTrigger>
-
-          <CollapsiblePanel className="gp-category-panel">
-            {groupedCourses.length === 0 ? (
-              <div className="gp-empty-state">
-                <p>Nenhuma turma encontrada com os filtros atuais.</p>
-                <Button
-                  className="gp-btn-secondary"
-                  onClick={() =>
-                    onUpdateFilters({
-                      query: "",
-                      course: "todos",
-                      semester: "todos",
-                      department: "todos",
-                      shift: "todos",
-                      scheduleCode: "todos",
-                      workload: null,
-                      preset: "all",
-                    })
-                  }
-                >
-                  Mostrar todas as matérias
-                </Button>
-              </div>
-            ) : (
-              <div className="gp-course-groups">
-                {groupedCourses.map((group) => (
-                  <section key={group.courseCode} className="gp-course-group">
-                    <header className="gp-course-group-header">
-                      <span className="gp-semester-tag">
-                        {group.semester}° semestre
-                      </span>
-                      <div className="gp-course-title-row">
-                        <span className="gp-course-code">{group.courseCode}</span>
-                        <h2 className="gp-course-name">{group.courseName}</h2>
-                      </div>
-                    </header>
-
-                    <div className="gp-section-list">
-                      {group.sections.map((section) => {
+      <div className="gp-section-list">
+        {group.sections.map((section) => {
                         const conflictInfo = getSectionConflictInfo(
                           section,
                           enrolledSections
@@ -277,7 +265,26 @@ export function CourseExplorer({
                           >
                             <div
                               className="gp-section-row"
-                              onMouseEnter={() => setHoveredSection(section)}
+                              onClick={(event) => {
+                                const target = event.target as HTMLElement
+                                if (
+                                  target.closest(
+                                    "button, a, input, select, textarea"
+                                  )
+                                ) {
+                                  return
+                                }
+                                toggleExpandRow(section.id, !isExpanded)
+                              }}
+                              onMouseEnter={() => {
+                                setHoveredSection(section)
+                                setInspectedSection(section)
+                              }}
+                              onMouseLeave={() =>
+                                setHoveredSection((prev) =>
+                                  prev?.id === section.id ? null : prev
+                                )
+                              }
                             >
                               <div className="gp-section-left">
                                 <Button
@@ -290,7 +297,10 @@ export function CourseExplorer({
                                   }`}
                                   title={conflictInfo.reasonText ?? actionLabel}
                                   aria-label={actionLabel}
-                                  onClick={() => onToggleSection(section)}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    onToggleSection(section)
+                                  }}
                                 >
                                   {isEnrolled ? (
                                     <Minus size={13} aria-hidden="true" />
@@ -357,7 +367,7 @@ export function CourseExplorer({
                               <div className="gp-section-details-inner">
                                 {isReplace && conflictInfo.reasonText && (
                                   <div className="gp-replace-notice">
-                                    <ArrowLeftRight size={13} aria-hidden="true" />
+                                    <span className="gp-replace-dot" aria-hidden="true" />
                                     <span>{conflictInfo.reasonText}</span>
                                   </div>
                                 )}
@@ -377,7 +387,7 @@ export function CourseExplorer({
                                     {section.scheduleCode}
                                   </span>
                                   <span className="gp-meta-chip">
-                                    <Sparkles size={12} aria-hidden="true" />
+                                    <Star size={12} aria-hidden="true" />
                                     Nota {section.rating.toFixed(1)} ({section.reviewsCount}{" "}
                                     avaliações) · {section.workload}H
                                   </span>
@@ -395,14 +405,130 @@ export function CourseExplorer({
                             </CollapsiblePanel>
                           </Collapsible>
                         )
-                      })}
-                    </div>
-                  </section>
-                ))}
-              </div>
+        })}
+      </div>
+    </section>
+  )
+
+  return (
+    <div
+      className={`gp-explorer-layout ${timetableMode === "split" ? "is-split" : "is-docked"}`}
+    >
+      <div className="gp-explorer-main">
+        <div className="gp-explorer-sticky-header">
+          <div className="gp-explorer-top-controls">
+            <Button
+              className="gp-back-home-btn"
+              onClick={onBackHome}
+              aria-label="Voltar para a tela inicial de descoberta"
+            >
+              <ArrowLeft size={14} aria-hidden="true" />
+              <span>Início</span>
+            </Button>
+
+            {hasActiveFilters && (
+              <Button
+                className="gp-clear-filters-btn"
+                onClick={() =>
+                  onUpdateFilters({
+                    query: "",
+                    course: "todos",
+                    semester: "todos",
+                    department: "IMD/UFRN",
+                    shift: "todos",
+                    scheduleCode: "todos",
+                    workload: null,
+                    preset: "all",
+                  })
+                }
+              >
+                Limpar filtros
+              </Button>
             )}
-          </CollapsiblePanel>
-        </Collapsible>
+          </div>
+
+          <SearchFilterBar
+            filters={filters}
+            onChange={onUpdateFilters}
+            compact
+          />
+        </div>
+
+        {categoryBlocks.length === 0 ? (
+          <div className="gp-empty-state">
+            <p>Nenhuma turma encontrada com os filtros atuais.</p>
+            <Button
+              className="gp-btn-secondary"
+              onClick={() =>
+                onUpdateFilters({
+                  query: "",
+                  course: "todos",
+                  semester: "todos",
+                  department: "todos",
+                  shift: "todos",
+                  scheduleCode: "todos",
+                  workload: null,
+                  preset: "all",
+                })
+              }
+            >
+              Mostrar todas as matérias
+            </Button>
+          </div>
+        ) : (
+          <div className="gp-category-list">
+            {categoryBlocks.map((block) => {
+              const isOpen = !closedCategories[block.id]
+
+              return (
+                <Collapsible
+                  key={block.id}
+                  className="gp-category-collapsible"
+                  open={isOpen}
+                  onOpenChange={(open) =>
+                    setClosedCategories((prev) => ({
+                      ...prev,
+                      [block.id]: !open,
+                    }))
+                  }
+                >
+                  <CollapsibleTrigger className="gp-category-header">
+                    <span>{block.title}</span>
+                    <ChevronsUpDown size={15} aria-hidden="true" />
+                  </CollapsibleTrigger>
+
+                  <CollapsiblePanel className="gp-category-panel">
+                    {block.semesters ? (
+                      <div className="gp-semester-groups">
+                        {block.semesters.map((semesterGroup) => (
+                          <div
+                            key={semesterGroup.semester}
+                            className="gp-semester-group"
+                          >
+                            <span className="gp-semester-tag">
+                              {semesterGroup.semester}° semestre
+                            </span>
+                            <div className="gp-course-groups">
+                              {semesterGroup.courses.map((group) =>
+                                renderCourseGroup(group, false)
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="gp-course-groups">
+                        {block.rankedCourses?.map((group) =>
+                          renderCourseGroup(group, true)
+                        )}
+                      </div>
+                    )}
+                  </CollapsiblePanel>
+                </Collapsible>
+              )
+            })}
+          </div>
+        )}
       </div>
 
       <div
@@ -411,10 +537,11 @@ export function CourseExplorer({
         <TimetableGrid
           enrolledSections={enrolledSections}
           previewSection={hoveredSection}
+          footerSection={inspectedSection}
           mode={timetableMode}
           onToggleMode={onToggleTimetableMode}
           onSelectCellSection={(section) => {
-            setHoveredSection(section)
+            setInspectedSection(section)
             toggleExpandRow(section.id, true)
           }}
           onToggleSection={onToggleSection}
